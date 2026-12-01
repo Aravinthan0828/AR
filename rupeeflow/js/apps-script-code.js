@@ -246,6 +246,13 @@ function jsonResponse_(payload) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function formatMonthKeyCell_(val) {
+  if (val instanceof Date) return Utilities.formatDate(val, APP_TZ, 'yyyy-MM');
+  var str = String(val || '');
+  var m = str.match(/^(\\d{4})-(\\d{2})-\\d{2}/);
+  return m ? m[1] + '-' + m[2] : str;
+}
+
 function formatDateCell_(val) {
   if (val instanceof Date) {
     return Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
@@ -271,7 +278,7 @@ function doGet(e) {
 
     var months = readSheetObjects_(ss.getSheetByName(SHEET_NAMES.MONTHS)).map(function (m) {
       return {
-        key: String(m.monthKey),
+        key: formatMonthKeyCell_(m.monthKey),
         label: String(m.label),
         shortLabel: String(m.shortLabel),
         salary: Number(m.salary) || 0,
@@ -282,7 +289,7 @@ function doGet(e) {
     var budgetRows = readSheetObjects_(ss.getSheetByName(SHEET_NAMES.BUDGETS));
     var budgetsByMonth = {};
     budgetRows.forEach(function (b) {
-      var mk = String(b.monthKey);
+      var mk = formatMonthKeyCell_(b.monthKey);
       if (!budgetsByMonth[mk]) budgetsByMonth[mk] = [];
       budgetsByMonth[mk].push({
         category: String(b.category),
@@ -312,7 +319,7 @@ function doGet(e) {
     var borrowLend = readSheetObjects_(ss.getSheetByName(SHEET_NAMES.BORROW_LEND)).map(function (bl) {
       return {
         id: String(bl.id),
-        monthKey: String(bl.monthKey),
+        monthKey: formatMonthKeyCell_(bl.monthKey),
         direction: String(bl.direction || 'lent'),
         personName: String(bl.personName),
         amount: Number(bl.amount) || 0,
@@ -326,7 +333,7 @@ function doGet(e) {
     var transactions = readSheetObjects_(ss.getSheetByName(SHEET_NAMES.TRANSACTIONS)).map(function (t) {
       return {
         id: String(t.id),
-        monthKey: String(t.monthKey),
+        monthKey: formatMonthKeyCell_(t.monthKey),
         date: formatDateCell_(t.date),
         title: String(t.title),
         subtitle: String(t.subtitle),
@@ -383,7 +390,7 @@ function doGet(e) {
     var metaRows = readSheetObjects_(ss.getSheetByName(SHEET_NAMES.META));
     var activeMonthKey = '';
     metaRows.forEach(function (row) {
-      if (row.key === 'activeMonthKey') activeMonthKey = String(row.value);
+      if (row.key === 'activeMonthKey') activeMonthKey = formatMonthKeyCell_(row.value);
     });
 
     return jsonResponse_({

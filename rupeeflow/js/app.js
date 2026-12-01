@@ -10,17 +10,8 @@ function loadInitialState() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.months) && parsed.months.length > 0) {
-        return {
-          ...parsed,
-          staticCommitments:
-            parsed.staticCommitments && parsed.staticCommitments.length > 0
-              ? parsed.staticCommitments
-              : DEFAULT_STATIC_COMMITMENTS.map((s) => ({ ...s, completedMonths: [] })),
-          borrowLend: parsed.borrowLend || [],
-          loans: parsed.loans || [],
-          goals: parsed.goals || [],
-          transactions: parsed.transactions || [],
-        };
+        // normalizeRemoteState also repairs month keys damaged by an earlier sheet round-trip
+        return normalizeRemoteState(parsed);
       }
     }
   } catch {
@@ -180,7 +171,7 @@ function stableStringify(v) {
 function loadSyncBase() {
   try {
     const raw = localStorage.getItem(SYNC_BASE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) return normalizeRemoteState(JSON.parse(raw));
   } catch {
     // ignore
   }
@@ -195,21 +186,44 @@ function saveSyncBase(snapshot) {
   }
 }
 
+// Google Sheets can turn the text "2026-12" into a date cell, which comes back as
+// "Tue Dec 01 2026 00:00:00 GMT+0530 (...)". Convert any such value back to "2026-12".
+function fixMonthKey(v) {
+  const str = String(v == null ? '' : v).trim();
+  if (/^\d{4}-\d{2}$/.test(str)) return str;
+  const names = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  let m = str.match(/^[A-Za-z]{3}\s+([A-Za-z]{3})\s+\d{1,2}\s+(\d{4})/); // "Tue Dec 01 2026 ..."
+  if (m) {
+    const idx = names.indexOf(m[1].toLowerCase());
+    if (idx >= 0) return `${m[2]}-${String(idx + 1).padStart(2, '0')}`;
+  }
+  m = str.match(/^(\d{4})-(\d{2})-\d{2}/); // "2026-12-01" / ISO
+  if (m) return `${m[1]}-${m[2]}`;
+  return str;
+}
+
 function normalizeRemoteState(remote) {
-  return {
+  const months = (remote.months || []).map((m) => ({ ...m, key: fixMonthKey(m.key) }));
+  const budgetsByMonth = {};
+  Object.keys(remote.budgetsByMonth || {}).forEach((k) => {
+    budgetsByMonth[fixMonthKey(k)] = remote.budgetsByMonth[k];
+  });
+  const fixed = {
     ...remote,
-    months: remote.months || [],
-    budgetsByMonth: remote.budgetsByMonth || {},
+    months,
+    budgetsByMonth,
     staticCommitments:
       remote.staticCommitments && remote.staticCommitments.length > 0
         ? remote.staticCommitments
         : DEFAULT_STATIC_COMMITMENTS.map((s) => ({ ...s, completedMonths: [] })),
-    borrowLend: remote.borrowLend || [],
+    borrowLend: (remote.borrowLend || []).map((x) => ({ ...x, monthKey: fixMonthKey(x.monthKey) })),
     loans: remote.loans || [],
     goals: remote.goals || [],
-    transactions: remote.transactions || [],
-    activeMonthKey: remote.activeMonthKey || (remote.months && remote.months[0] && remote.months[0].key) || getCurrentMonthInfo().key,
+    transactions: (remote.transactions || []).map((x) => ({ ...x, monthKey: fixMonthKey(x.monthKey) })),
   };
+  const active = fixMonthKey(remote.activeMonthKey);
+  fixed.activeMonthKey = months.some((m) => m.key === active) ? active : (months[0] && months[0].key) || getCurrentMonthInfo().key;
+  return fixed;
 }
 
 // Record-level 3-way merge: base = last synced copy, local = this device, remote = sheet.
@@ -1558,7 +1572,7 @@ $(function () {
       const res = await pullStateFromSheet(sheetsConfig.scriptUrl);
       if (res.ok && res.state && res.hasData) {
         state = {
-          ...res.state,
+          ...normalizeRemoteState(res.state),
           staticCommitments:
             res.state.staticCommitments && res.state.staticCommitments.length > 0
               ? res.state.staticCommitments
